@@ -1,0 +1,7 @@
+name: llm-guarded-proxy
+
+services:
+  client:
+    build: ./client
+    stdin_open: true
+    tty: true
