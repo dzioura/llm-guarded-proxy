@@ -63,6 +63,27 @@ brew services start ollama
 ollama pull llama3.2:3b
 ```
 
+## Network isolation
+
+A proxy is only a control if clients cannot route around it. The client sits on an `internal` Docker network
+(`frontend`) whose only other member is nginx, so it has no route to the internet, to the host, or to mitmproxy:
+
+| Network | Members | Internet |
+|---------|---------|----------|
+| `frontend` (internal) | client, nginx | no |
+| `backend` | nginx, mitmproxy | yes, mitmproxy needs it to reach the LLM |
+
+Pointing the client straight at OpenAI fails:
+
+```sh
+docker compose run --rm -e OPENAI_BASE_URL=https://api.openai.com/v1 -e PROXY_CA_CERT= client "hi"
+# error: cannot reach https://api.openai.com/v1/: [Errno -3] Temporary failure in name resolution
+```
+
+nginx keeps internet access because Docker does not publish ports for containers that are only on internal
+networks, and `localhost:443` is needed for host-side checks. That is not a bypass: nginx only forwards to its
+fixed `proxy_pass` target, which the client cannot change.
+
 ## TLS
 
 A one-shot `certs` service creates a private CA and server certificates in `./certs/out/` (gitignored) on the first

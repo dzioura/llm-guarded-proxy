@@ -24,6 +24,7 @@ services:
     extra_hosts:
       # Docker Desktop and OrbStack provide this name; plain Linux Docker needs it mapped.
       - "host.docker.internal:host-gateway"
+    networks: [backend]
     depends_on:
       certs:
         condition: service_completed_successfully
@@ -36,8 +37,9 @@ services:
     ports:
       - "443:443"
     networks:
-      default:
+      frontend:
         aliases: [llm-proxy]
+      backend: {}
     depends_on:
       - mitmproxy
 
@@ -53,5 +55,14 @@ services:
       - ./certs/out/ca.crt:/certs/ca.crt:ro
     stdin_open: true
     tty: true
+    networks: [frontend]
     depends_on:
       - nginx
+
+# The client's only network is internal, so its sole route out is nginx and it
+# cannot reach the LLM or mitmproxy directly to skip the guard. backend stays
+# non-internal because mitmproxy needs egress and nginx needs a published port.
+networks:
+  frontend:
+    internal: true
+  backend: {}
