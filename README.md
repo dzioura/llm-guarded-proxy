@@ -88,7 +88,21 @@ fixed `proxy_pass` target, which the client cannot change.
 
 A one-shot `certs` service creates a private CA and server certificates in `./certs/out/` (gitignored) on the first
 `docker compose up`; later runs reuse them. Delete the folder to regenerate. Certificates carry the extensions that
-strict X.509 verification requires (Python 3.13+ enables it by default).
+strict X.509 verification requires (Python 3.13+ enables it by default). The service runs with no network
+(`network_mode: none`); openssl is baked into its image at build time.
+
+Each service mounts only its own folder, so no running service can read the CA private key and mint
+certificates the client would trust:
+
+```
+certs/out/
+  ca/          ca.key, ca.crt, ca.srl   ← only the certs service mounts this
+  ca.crt                                ← public copy for host-side checks
+  nginx/       tls.crt, tls.key, ca.crt
+  mitmproxy/   tls.pem (key + cert, as mitmproxy expects), tls.crt, ca.crt
+  vllm/        tls.crt, tls.key
+  client/      ca.crt
+```
 
 | Hop | Encryption | Verification |
 |-----|------------|--------------|

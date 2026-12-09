@@ -2,10 +2,10 @@ name: llm-guarded-proxy
 
 services:
   certs:
-    image: alpine:3.25.0
-    command: ["sh", "/gen-certs.sh"]
+    build: ./certs
+    # Holds the CA key and needs nothing from the network.
+    network_mode: none
     volumes:
-      - ./certs/gen-certs.sh:/gen-certs.sh:ro
       - ./certs/out:/out
 
   mitmproxy:
@@ -15,12 +15,12 @@ services:
       - --mode
       - reverse:${UPSTREAM_URL:?set UPSTREAM_URL in .env}@8443
       - --certs
-      - "*=/certs/mitmproxy.pem"
+      - "*=/certs/tls.pem"
       - --scripts
       - /addons/guard_addon.py
     volumes:
       - ./mitm:/addons:ro
-      - ./certs/out:/certs:ro
+      - ./certs/out/mitmproxy:/certs:ro
     extra_hosts:
       # Docker Desktop and OrbStack provide this name; plain Linux Docker needs it mapped.
       - "host.docker.internal:host-gateway"
@@ -33,7 +33,7 @@ services:
     image: nginx:1.31.10-alpine
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro
-      - ./certs/out:/certs:ro
+      - ./certs/out/nginx:/certs:ro
     ports:
       - "443:443"
     networks:
@@ -52,7 +52,7 @@ services:
       OPENAI_BASE_URL: https://llm-proxy/v1
       PROXY_CA_CERT: /certs/ca.crt
     volumes:
-      - ./certs/out/ca.crt:/certs/ca.crt:ro
+      - ./certs/out/client:/certs:ro
     stdin_open: true
     tty: true
     networks: [frontend]
