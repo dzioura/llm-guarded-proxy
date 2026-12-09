@@ -237,3 +237,6 @@ Icon?
 .fseventsd
 .DocumentRevisions-V100
 .TemporaryItems
+
+# Generated TLS material (CA key included)
+certs/out/

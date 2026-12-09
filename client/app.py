@@ -1,7 +1,8 @@
 import os
+import ssl
 import sys
 
-from openai import APIConnectionError, APIStatusError, OpenAI
+from openai import APIConnectionError, APIStatusError, DefaultHttpxClient, OpenAI
 
 
 def require_env(name: str) -> str:
@@ -14,10 +15,20 @@ def require_env(name: str) -> str:
 API_KEY = require_env("OPENAI_API_KEY")
 MODEL = require_env("OPENAI_MODEL")
 BASE_URL = os.environ.get("OPENAI_BASE_URL", "").strip() or None
+CA_CERT = os.environ.get("PROXY_CA_CERT", "").strip() or None
+
+
+def http_client() -> DefaultHttpxClient | None:
+    if not CA_CERT:
+        return None
+    # cafile= replaces the system trust store, so only certs issued by the
+    # proxy's own CA are accepted; hostname checking stays on.
+    return DefaultHttpxClient(verify=ssl.create_default_context(cafile=CA_CERT))
+
 
 # One retry only: once the guard proxy sits in front, every retry is another
 # full round of safety checks, so silent retries would multiply load.
-client = OpenAI(api_key=API_KEY, base_url=BASE_URL, max_retries=1)
+client = OpenAI(api_key=API_KEY, base_url=BASE_URL, max_retries=1, http_client=http_client())
 
 
 def ask(prompt: str) -> str:

@@ -1,0 +1,26 @@
+server {
+    listen 443 ssl;
+    server_name llm-proxy nginx localhost;
+
+    ssl_certificate     /certs/nginx.crt;
+    ssl_certificate_key /certs/nginx.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    client_max_body_size 10m;
+
+    location / {
+        # Re-encrypt to mitmproxy and verify its cert against our own CA,
+        # so the internal hop is authenticated, not just encrypted.
+        proxy_pass https://mitmproxy:8443;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /certs/ca.crt;
+        proxy_ssl_name mitmproxy;
+        proxy_ssl_server_name on;
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+
+        proxy_http_version 1.1;
+        # Guardian checks plus the LLM call can exceed nginx's 60s default.
+        proxy_read_timeout 180s;
+        proxy_send_timeout 180s;
+    }
+}

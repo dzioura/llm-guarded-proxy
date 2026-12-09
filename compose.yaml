@@ -1,8 +1,57 @@
 name: llm-guarded-proxy
 
 services:
+  certs:
+    image: alpine:3.25.0
+    command: ["sh", "/gen-certs.sh"]
+    volumes:
+      - ./certs/gen-certs.sh:/gen-certs.sh:ro
+      - ./certs/out:/out
+
+  mitmproxy:
+    image: mitmproxy/mitmproxy:12.3.1
+    command:
+      - mitmdump
+      - --mode
+      - reverse:${UPSTREAM_URL:?set UPSTREAM_URL in .env}@8443
+      - --certs
+      - "*=/certs/mitmproxy.pem"
+      - --scripts
+      - /addons/guard_addon.py
+    volumes:
+      - ./mitm:/addons:ro
+      - ./certs/out:/certs:ro
+    extra_hosts:
+      # Docker Desktop and OrbStack provide this name; plain Linux Docker needs it mapped.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+
+  nginx:
+    image: nginx:1.31.10-alpine
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./certs/out:/certs:ro
+    ports:
+      - "443:443"
+    networks:
+      default:
+        aliases: [llm-proxy]
+    depends_on:
+      - mitmproxy
+
   client:
     build: ./client
+    # Interactive tool, not a daemon: keep `up` from starting it.
+    profiles: [client]
     env_file: .env
+    environment:
+      OPENAI_BASE_URL: https://llm-proxy/v1
+      PROXY_CA_CERT: /certs/ca.crt
+    volumes:
+      - ./certs/out/ca.crt:/certs/ca.crt:ro
     stdin_open: true
     tty: true
+    depends_on:
+      - nginx
