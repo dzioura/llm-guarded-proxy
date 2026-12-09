@@ -45,7 +45,7 @@ cp .env.example .env
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `UPSTREAM_URL` | yes | Where the proxy forwards requests: `https://api.openai.com`, or `http://host.docker.internal:11434` for Ollama on the host. |
+| `UPSTREAM_URL` | no | Where the proxy forwards requests. Empty or unset means `https://api.openai.com`. For Ollama on the host: `http://host.docker.internal:11434`. |
 | `OPENAI_API_KEY` | yes | OpenAI key. For Ollama any non-empty value (e.g. `ollama`). |
 | `OPENAI_MODEL` | yes | Model name, e.g. `gpt-5-mini` (OpenAI) or `llama3.2:3b` (Ollama). No default, since names differ per provider. |
 
@@ -124,7 +124,6 @@ docker compose up -d                 # certs, mitmproxy, nginx
 docker compose logs -f mitmproxy     # watch prompts and replies
 ```
 
-
 Single prompt:
 
 ```sh
@@ -139,3 +138,9 @@ docker compose run --rm client
 
 The client sends the prompt as a single-turn chat completion (non-streaming) through the proxy and prints the reply.
 Connection failures and HTTP errors are reported on stderr with a non-zero exit code.
+
+## Limitations
+
+- **Service private keys are world-readable (`0644`) on the host.** The services run as different non-root users,
+  so the keys must be readable inside their containers. The CA key itself is `0600`. In production, give each key
+  to its service's user with mode `0600`, or use Docker secrets.

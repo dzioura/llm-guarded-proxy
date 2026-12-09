@@ -13,7 +13,7 @@ services:
     command:
       - mitmdump
       - --mode
-      - reverse:${UPSTREAM_URL:?set UPSTREAM_URL in .env}@8443
+      - reverse:${UPSTREAM_URL:-https://api.openai.com}@8443
       - --certs
       - "*=/certs/tls.pem"
       - --scripts
