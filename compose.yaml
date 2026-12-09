@@ -3,5 +3,6 @@ name: llm-guarded-proxy
 services:
   client:
     build: ./client
+    env_file: .env
     stdin_open: true
     tty: true

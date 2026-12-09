@@ -23,7 +23,7 @@ The project is built incrementally; each step below is a commit.
 | Step | What | Status |
 |------|------|--------|
 | 0 | Client skeleton (echo, no network) | ✅ |
-| 1 | Configurable LLM call (OpenAI / Ollama) | ⏳ |
+| 1 | Configurable LLM call (OpenAI / Ollama) | ✅ |
 | 2a | Certs + nginx + mitmproxy passthrough | ⏳ |
 | 2b | Blocking with mock guard | ⏳ |
 | 2c | Real Granite Guardian via vLLM | ⏳ |
@@ -33,6 +33,31 @@ The project is built incrementally; each step below is a commit.
 ## Prerequisites
 
 - Docker with Compose v2
+- An OpenAI API key, **or** [Ollama](https://ollama.com) running on the host for local development
+
+## Configuration
+
+Copy the template and fill in one of its two blocks:
+
+```sh
+cp .env.example .env
+```
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `OPENAI_API_KEY` | yes | OpenAI key. For Ollama any non-empty value (e.g. `ollama`). |
+| `OPENAI_MODEL` | yes | Model name, e.g. `gpt-5-mini` (OpenAI) or `llama3.2:3b` (Ollama). No default, since names differ per provider. |
+| `OPENAI_BASE_URL` | no | API endpoint. Empty means `https://api.openai.com/v1`. For Ollama on the host: `http://host.docker.internal:11434/v1`. |
+
+`.env` is gitignored; never commit real keys.
+
+### Local Ollama (macOS)
+
+```sh
+brew install ollama
+brew services start ollama
+ollama pull llama3.2:3b
+```
 
 ## Running the client
 
@@ -48,4 +73,5 @@ Interactive (type `exit` or Ctrl-D to quit):
 docker compose run --rm client
 ```
 
-At step 0 the client does not contact any LLM — it echoes the prompt back as `[echo] <prompt>`.
+The client sends the prompt as a single-turn chat completion (non-streaming) and prints the reply.
+Connection failures and HTTP errors are reported on stderr with a non-zero exit code.
