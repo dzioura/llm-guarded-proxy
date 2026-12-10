@@ -7,7 +7,7 @@ from mitmproxy import http
 
 from audit import AuditLog
 from categories import Reason, block_message
-from guard import Guard, MockBackend, Verdict
+from guard import Guard, MockBackend, Verdict, VllmBackend
 from openai_shapes import UnsupportedContent, block_completion, completion_text, error_body, prompt_text
 
 log = logging.getLogger("guard")
@@ -25,17 +25,30 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 def _build_guard() -> Guard:
-    mode = os.environ.get("GUARDIAN_MODE", "mock").strip().lower()
-    if mode == "mock":
-        backend = MockBackend()
-    else:
-        raise ValueError(f"unsupported GUARDIAN_MODE {mode!r}")
-    threshold = float(os.environ.get("GUARDIAN_THRESHOLD") or 0.5)
+    threshold = float(os.environ.get("GUARDIAN_THRESHOLD") or 0.7)
     if not 0 < threshold <= 1:
         raise ValueError(f"GUARDIAN_THRESHOLD must be in (0, 1], got {threshold}")
     timeout_s = float(os.environ.get("GUARDIAN_TIMEOUT_S") or 10)
     if timeout_s <= 0:
         raise ValueError(f"GUARDIAN_TIMEOUT_S must be positive, got {timeout_s}")
+
+    mode = os.environ.get("GUARDIAN_MODE", "mock").strip().lower()
+    if mode == "mock":
+        backend = MockBackend()
+    elif mode == "vllm":
+        url = os.environ.get("GUARDIAN_URL", "").strip()
+        if not url:
+            raise ValueError("GUARDIAN_MODE=vllm needs GUARDIAN_URL")
+        ca_file = os.environ.get("GUARDIAN_CA_CERT", "/certs/ca.crt").strip() or None
+        backend = VllmBackend(
+            url=url,
+            model=os.environ.get("GUARDIAN_MODEL", "").strip() or "ibm-granite/granite-guardian-3.1-2b",
+            timeout_s=timeout_s,
+            ca_file=ca_file if url.startswith("https") else None,
+            api_key=os.environ.get("GUARDIAN_API_KEY", "").strip() or None,
+        )
+    else:
+        raise ValueError(f"unsupported GUARDIAN_MODE {mode!r}, expected mock or vllm")
     return Guard(backend, threshold=threshold, timeout_s=timeout_s, fail_open=_env_bool("GUARDIAN_FAIL_OPEN", False))
 
 

@@ -14,7 +14,10 @@ services:
     environment:
       UPSTREAM_URL: ${UPSTREAM_URL:-https://api.openai.com}
       GUARDIAN_MODE: ${GUARDIAN_MODE:-mock}
-      GUARDIAN_THRESHOLD: ${GUARDIAN_THRESHOLD:-0.5}
+      GUARDIAN_URL: ${GUARDIAN_URL:-https://vllm:8000}
+      GUARDIAN_MODEL: ${GUARDIAN_MODEL:-ibm-granite/granite-guardian-3.1-2b}
+      GUARDIAN_API_KEY: ${GUARDIAN_API_KEY:-}
+      GUARDIAN_THRESHOLD: ${GUARDIAN_THRESHOLD:-0.7}
       GUARDIAN_TIMEOUT_S: ${GUARDIAN_TIMEOUT_S:-10}
       GUARDIAN_FAIL_OPEN: ${GUARDIAN_FAIL_OPEN:-false}
       AUDIT_LOG_CONTENT: ${AUDIT_LOG_CONTENT:-false}
@@ -25,6 +28,55 @@ services:
     extra_hosts:
       # Docker Desktop and OrbStack provide this name; plain Linux Docker needs it mapped.
       - "host.docker.internal:host-gateway"
+    networks: [backend]
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+      vllm:
+        condition: service_healthy
+        # Absent when the guardian profile is off (mock mode or a remote vLLM).
+        required: false
+
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.35.0}
+    profiles: [guardian]
+    command:
+      # --model, not positional: older images run api_server, which ignores a
+      # positional model and silently serves its default model instead.
+      - --model=${GUARDIAN_MODEL:-ibm-granite/granite-guardian-3.1-2b}
+      - --dtype=${VLLM_DTYPE:-auto}
+      - --max-model-len=${VLLM_MAX_MODEL_LEN:-2048}
+      # fp16 weights (~4.7 GiB) leave no KV cache on 6-8 GB cards. fp8 fits them,
+      # and using it everywhere keeps scores identical to the ones the threshold
+      # was calibrated on.
+      - --quantization=${VLLM_QUANTIZATION:-fp8}
+      # Below 1.0 so a card that also drives a desktop (~1 GB) still starts.
+      - --gpu-memory-utilization=${VLLM_GPU_MEMORY_UTILIZATION:-0.75}
+      - --ssl-certfile=/certs/tls.crt
+      - --ssl-keyfile=/certs/tls.key
+    environment:
+      VLLM_API_KEY: ${GUARDIAN_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - ./certs/out/vllm:/certs:ro
+      - hf-cache:/root/.cache/huggingface
+    shm_size: 2g
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      # Liveness of the local process only; the guard itself verifies the cert against our CA.
+      test: ["CMD", "python3", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://localhost:8000/health', context=ssl._create_unverified_context())"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      # First start downloads the model.
+      start_period: 15m
+    # backend, not internal: the first start downloads the model from Hugging Face.
     networks: [backend]
     depends_on:
       certs:
@@ -79,3 +131,6 @@ networks:
   frontend:
     internal: true
   backend: {}
+
+volumes:
+  hf-cache:
