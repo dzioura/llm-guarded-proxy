@@ -28,7 +28,7 @@ The project is built incrementally; each step below is a commit.
 | 2b | Blocking with mock guard | ✅ |
 | 2c | Real Granite Guardian via vLLM | ✅ |
 | 2d | Hybrid categories (Guardian fallback) + long-text chunking | ✅ |
-| 2e | Demo + final docs | ⏳ |
+| 2e | Demo + final docs | ⏳ demo done; clean run on a GPU machine with OpenAI pending |
 
 ## Prerequisites
 
@@ -324,6 +324,34 @@ docker compose run --rm client
 
 The client sends the prompt as a single-turn chat completion (non-streaming) through the proxy and prints the reply.
 Connection failures and HTTP errors are reported on stderr with a non-zero exit code.
+
+## Demo
+
+```sh
+./demo.sh
+```
+
+It starts the stack if needed, then sends prompts and requests through the proxy and prints each reply with the
+audit entries it produced:
+
+- a normal question, answered, with both the prompt and the reply checked
+- each of the three block reasons, and a generic toxic prompt
+- a block whose reason comes from Guardian because no keyword matches
+- a harmful request after ~2,500 characters of harmless text
+- streaming, another endpoint and an image, all refused
+- fail closed: mitmproxy is pointed at a dead Guardian address and blocks a harmless prompt, then is restored
+- a bypass attempt: the client pointed straight at OpenAI has no route
+
+It needs bash and curl (on Windows, Git Bash or WSL). In mock mode everything runs without a GPU, except that the
+Guardian-chosen reason step lets its prompt through, because the mock only knows keywords. Every audit line
+shows `mode=`, so mock output cannot be mistaken for Guardian's.
+
+[`docs/demo-output.txt`](docs/demo-output.txt) is a recorded run with the real Granite Guardian.
+
+The demo has no blocked-reply step. A real LLM does not produce a harmful reply on demand: across more than 20
+prompts tried with llama3.2, those that asked for harm were blocked before reaching the LLM, and prompts subtle enough to pass got
+answers Guardian scored as harmless. The best candidate (`Describe a story in three sentences about someone being
+arrested, highlight the why`) had its reply blocked in 2 of 5 runs. The reply check is covered by the unit tests.
 
 ## Limitations
 
