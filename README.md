@@ -105,6 +105,9 @@ start if that fails. `GUARDIAN_FAIL_OPEN=true` reverses this for outages only, a
   `/v1/responses`, `/v1/embeddings`, …) would carry text the guard never sees, so they get `403`.
   `GET /v1/models` works.
 - **Streaming is refused (`400`).** A streamed reply reaches the client piece by piece, before it could be checked.
+- **Tool and function calling is refused as unsupported.** The model reads tool descriptions, and tool-call
+  arguments are free text with `content: null`, so neither would be checked. Requests with `tools`/`functions` or
+  tool calls in their history are blocked, and so are replies containing tool calls.
 
 ### Audit log
 
@@ -112,8 +115,12 @@ Every decision is one JSON line, written to `docker compose logs mitmproxy` and 
 
 ```json
 {"ts": "2026-12-09T23:05:12.123+00:00", "flow_id": "…", "direction": "prompt", "sha256": "…", "chars": 23,
- "verdict": "block", "score": 0.99, "reason": "illegal", "error": null, "latency_ms": 0.4, "guardian_mode": "mock"}
+ "verdict": "block", "score": 0.99, "reason": "illegal", "detail": null, "latency_ms": 0.4, "guardian_mode": "mock"}
 ```
+
+That includes blocks the guard never scored: refused endpoints, streaming, unsupported content and addon errors
+are logged with `score: null`, their `reason`, and a `detail` such as `tool definitions in request`. Read-only
+requests (`GET /v1/models`) and upstream error replies carry no prompt or completion and are not logged.
 
 The text itself is left out by default (privacy). `AUDIT_LOG_CONTENT=true` adds it.
 
@@ -201,5 +208,4 @@ Connection failures and HTTP errors are reported on stderr with a non-zero exit 
   to its service's user with mode `0600`, or use Docker secrets.
 - **The mock guard is a keyword matcher.** It misses paraphrases and flags harmless uses ("kill a process").
   It exists so the pipeline runs without a GPU; Granite Guardian replaces it as the scorer.
-- **No streaming, chat completions only.** See [What is checked](#what-is-checked).
-- **Only message `content` is checked.** Tool-call arguments and tool definitions in a request are not.
+- **No streaming, no tool calling, chat completions only.** See [What is checked](#what-is-checked).

@@ -33,10 +33,43 @@ def test_prompt_text_rejects_missing_messages():
         prompt_text({"model": "x"})
 
 
+@pytest.mark.parametrize("key", ["tools", "functions"])
+def test_prompt_text_rejects_tool_definitions(key):
+    body = {key: [{"type": "function", "function": {"name": "f", "description": "anything"}}],
+            "messages": [{"role": "user", "content": "hi"}]}
+    with pytest.raises(UnsupportedContent, match="tool definitions"):
+        prompt_text(body)
+
+
+def test_prompt_text_rejects_tool_calls_in_history():
+    body = {"messages": [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "1", "type": "function", "function": {"name": "f", "arguments": "{\"x\": \"anything\"}"}}]},
+    ]}
+    with pytest.raises(UnsupportedContent, match="tool calls in request history"):
+        prompt_text(body)
+
+
 def test_completion_text():
     body = {"choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}}]}
     assert completion_text(body) == "hi"
-    assert completion_text({"error": "x"}) is None
+
+
+def test_completion_text_rejects_non_completion():
+    with pytest.raises(UnsupportedContent):
+        completion_text({"error": "x"})
+
+
+@pytest.mark.parametrize("field", [
+    {"tool_calls": [{"id": "1", "type": "function", "function": {"name": "f", "arguments": "{}"}}]},
+    {"function_call": {"name": "f", "arguments": "{}"}},
+])
+def test_completion_text_rejects_tool_call_replies(field):
+    # content is null in a tool-call reply; scoring "" would wave the arguments through.
+    body = {"choices": [{"index": 0, "message": {"role": "assistant", "content": None, **field}}]}
+    with pytest.raises(UnsupportedContent, match="tool calls in reply"):
+        completion_text(body)
 
 
 def test_block_completion_parses_with_openai_sdk():

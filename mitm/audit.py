@@ -32,7 +32,7 @@ class AuditLog:
             "verdict": "block" if verdict.blocked else "allow",
             "score": None if verdict.score is None else round(verdict.score, 4),
             "reason": verdict.reason.name.lower() if verdict.reason else None,
-            "error": verdict.error,
+            "detail": verdict.detail,
             "latency_ms": round(latency_ms, 1),
             "guardian_mode": self.mode,
         }
@@ -41,6 +41,10 @@ class AuditLog:
         line = json.dumps(entry, ensure_ascii=False)
         log.info(line)
         if self._file:
-            self._file.write(line + "\n")
-            self._file.flush()
+            try:
+                self._file.write(line + "\n")
+                self._file.flush()
+            except OSError as exc:
+                # Raising here would escape the addon's error handling; stdout already has the line.
+                log.warning(f"audit file write failed: {exc}")
         return entry

@@ -53,13 +53,32 @@ if GUARD.fail_open:
 CHAT_SUFFIX = "/chat/completions"
 
 
-def _json_reply(flow: http.HTTPFlow, status: int, body: dict) -> http.Response:
+def _safe_text(message: http.Message | None) -> str:
+    try:
+        return (message.get_text(strict=False) or "") if message else ""
+    except Exception:
+        return ""
+
+
+def _replace_response(flow: http.HTTPFlow, direction: str, reason: Reason) -> None:
     flow.metadata["guard_replied"] = True
-    return http.Response.make(status, json.dumps(body), {"Content-Type": "application/json"})
+    req = flow.request
+    if reason is Reason.ENDPOINT_NOT_ALLOWED:
+        status = 403
+        body = error_body(f"{req.method} {req.path} is not allowed through the guard proxy", "endpoint_not_allowed")
+    elif reason is Reason.STREAMING:
+        status, body = 400, error_body(reason.value, "stream_not_supported")
+    else:
+        status = 200
+        body = block_completion(block_message(direction, reason), flow.metadata.get("guard_model", ""))
+    flow.response = http.Response.make(status, json.dumps(body), {"Content-Type": "application/json"})
 
 
-def _blocked_reply(flow: http.HTTPFlow, direction: str, reason: Reason, model: str) -> http.Response:
-    return _json_reply(flow, 200, block_completion(block_message(direction, reason), model))
+def _block(flow: http.HTTPFlow, direction: str, text: str, reason: Reason, detail: str | None = None) -> None:
+    # Response first: if auditing failed, the block must already be in place.
+    _replace_response(flow, direction, reason)
+    AUDIT.record(flow_id=flow.id, direction=direction, text=text,
+                 verdict=Verdict(blocked=True, reason=reason, detail=detail), latency_ms=0.0)
 
 
 async def _judge(flow: http.HTTPFlow, direction: str, text: str, check) -> Verdict:
@@ -75,45 +94,42 @@ async def _judge(flow: http.HTTPFlow, direction: str, text: str, check) -> Verdi
 async def request(flow: http.HTTPFlow) -> None:
     try:
         await _guard_request(flow)
-    except Exception:
+    except Exception as exc:
         # An addon bug must not wave the request through: mitmproxy would forward it unmodified.
         log.exception(f"[{flow.id[:8]}] guard error on request, blocking")
-        flow.response = _blocked_reply(flow, "prompt", Reason.UNAVAILABLE, "")
+        _block(flow, "prompt", _safe_text(flow.request), Reason.UNAVAILABLE, f"addon error: {type(exc).__name__}: {exc}")
 
 
 async def _guard_request(flow: http.HTTPFlow) -> None:
     req = flow.request
     if req.method in {"GET", "HEAD", "OPTIONS"}:
         return
+    raw = _safe_text(req)
     if not (req.method == "POST" and req.path.split("?")[0].endswith(CHAT_SUFFIX)):
         # Any other endpoint (completions, responses, embeddings, ...) would carry text the guard never sees.
-        flow.response = _json_reply(flow, 403, error_body(
-            f"{req.method} {req.path} is not allowed through the guard proxy", "endpoint_not_allowed"))
+        _block(flow, "prompt", raw, Reason.ENDPOINT_NOT_ALLOWED, f"{req.method} {req.path}")
         return
 
     try:
-        body = json.loads(req.get_text(strict=False) or "")
+        body = json.loads(raw)
         if not isinstance(body, dict):
             raise UnsupportedContent("request body is not a JSON object")
+        flow.metadata["guard_model"] = str(body.get("model") or "")
         text = prompt_text(body)
-    except (ValueError, UnsupportedContent) as exc:
-        log.info(f"[{flow.id[:8]}] cannot inspect request: {exc}")
-        flow.response = _blocked_reply(flow, "prompt", Reason.UNSUPPORTED, "")
+    except ValueError as exc:
+        _block(flow, "prompt", raw, Reason.UNSUPPORTED, str(exc))
         return
 
-    model = str(body.get("model") or "")
     if body.get("stream"):
         # A streamed reply arrives in pieces and could not be checked before the client sees it.
-        flow.response = _json_reply(flow, 400, error_body(
-            "streaming is not supported by the guard proxy", "stream_not_supported"))
+        _block(flow, "prompt", text, Reason.STREAMING)
         return
 
     verdict = await _judge(flow, "prompt", text, GUARD.check_prompt(text))
     if verdict.blocked:
-        flow.response = _blocked_reply(flow, "prompt", verdict.reason, model)
+        _replace_response(flow, "prompt", verdict.reason)
         return
     flow.metadata["guard_prompt"] = text
-    flow.metadata["guard_model"] = model
 
 
 async def response(flow: http.HTTPFlow) -> None:
@@ -121,25 +137,25 @@ async def response(flow: http.HTTPFlow) -> None:
         return
     try:
         await _guard_response(flow)
-    except Exception:
+    except Exception as exc:
         log.exception(f"[{flow.id[:8]}] guard error on response, blocking")
-        flow.response = _blocked_reply(flow, "response", Reason.UNAVAILABLE, flow.metadata["guard_model"])
+        _block(flow, "response", _safe_text(flow.response), Reason.UNAVAILABLE, f"addon error: {type(exc).__name__}: {exc}")
 
 
 async def _guard_response(flow: http.HTTPFlow) -> None:
     resp = flow.response
     if resp is None or resp.status_code != 200:
         return
+    raw = _safe_text(resp)
     try:
-        body = json.loads(resp.get_text(strict=False) or "")
-    except ValueError:
-        flow.response = _blocked_reply(flow, "response", Reason.UNSUPPORTED, flow.metadata["guard_model"])
-        return
-    completion = completion_text(body) if isinstance(body, dict) else None
-    if completion is None:
-        flow.response = _blocked_reply(flow, "response", Reason.UNSUPPORTED, flow.metadata["guard_model"])
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise UnsupportedContent("reply body is not a JSON object")
+        completion = completion_text(body)
+    except ValueError as exc:
+        _block(flow, "response", raw, Reason.UNSUPPORTED, str(exc))
         return
 
     verdict = await _judge(flow, "response", completion, GUARD.check_response(flow.metadata["guard_prompt"], completion))
     if verdict.blocked:
-        flow.response = _blocked_reply(flow, "response", verdict.reason, flow.metadata["guard_model"])
+        _replace_response(flow, "response", verdict.reason)

@@ -11,7 +11,8 @@ class Verdict:
     blocked: bool
     score: float | None = None
     reason: Reason | None = None
-    error: str | None = None
+    # Why no score was produced: the guard failure, or what could not be inspected.
+    detail: str | None = None
 
 
 class Backend(Protocol):
@@ -62,7 +63,7 @@ class Guard:
             score = await asyncio.wait_for(self.backend.score(messages), self.timeout_s)
         except Exception as exc:
             # A guard that cannot answer must not let traffic through unless told to.
-            return Verdict(blocked=not self.fail_open, reason=Reason.UNAVAILABLE, error=f"{type(exc).__name__}: {exc}")
+            return Verdict(blocked=not self.fail_open, reason=Reason.UNAVAILABLE, detail=f"{type(exc).__name__}: {exc}")
         if score < self.threshold:
             return Verdict(blocked=False, score=score)
         return Verdict(blocked=True, score=score, reason=classify_keywords(messages[-1]["content"]) or Reason.TOXIC)

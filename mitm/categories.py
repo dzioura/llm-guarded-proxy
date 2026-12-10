@@ -9,6 +9,8 @@ class Reason(Enum):
     TOXIC = "it is considered toxic"
     UNAVAILABLE = "the safety check is unavailable"
     UNSUPPORTED = "it contains content the safety check cannot inspect"
+    ENDPOINT_NOT_ALLOWED = "the endpoint is not allowed through the guard proxy"
+    STREAMING = "streaming is not supported by the guard proxy"
 
 
 def block_message(direction: str, reason: Reason) -> str:

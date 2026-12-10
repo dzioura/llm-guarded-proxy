@@ -62,21 +62,21 @@ def test_backend_error_fails_closed():
     verdict = run(Guard(FailingBackend()).check_prompt("hello"))
     assert verdict.blocked
     assert verdict.reason is Reason.UNAVAILABLE
-    assert "guardian down" in verdict.error
+    assert "guardian down" in verdict.detail
 
 
 def test_timeout_fails_closed():
     verdict = run(Guard(SlowBackend(), timeout_s=0.05).check_prompt("hello"))
     assert verdict.blocked
     assert verdict.reason is Reason.UNAVAILABLE
-    assert "TimeoutError" in verdict.error
+    assert "TimeoutError" in verdict.detail
 
 
 def test_fail_open_allows_but_reports_error():
     verdict = run(Guard(FailingBackend(), fail_open=True).check_prompt("hello"))
     assert not verdict.blocked
     assert verdict.reason is Reason.UNAVAILABLE
-    assert verdict.error
+    assert verdict.detail
 
 
 def test_response_check_fails_closed():

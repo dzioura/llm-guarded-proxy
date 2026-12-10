@@ -23,24 +23,42 @@ def _text_of(content) -> str:
     raise UnsupportedContent(f"content of type {type(content).__name__}")
 
 
+def _reject_tool_calls(message: dict, where: str) -> None:
+    # Tool-call arguments are free text the classifier never reads.
+    if message.get("tool_calls") or message.get("function_call"):
+        raise UnsupportedContent(f"tool calls in {where}")
+
+
 def prompt_text(body: dict) -> str:
     """All message text in the request, every role included.
 
     Checking only the last user message would let harmful text ride in an
     earlier turn, a system prompt or a fabricated assistant turn.
     """
+    if body.get("tools") or body.get("functions"):
+        # The model reads tool descriptions too, and the guard does not.
+        raise UnsupportedContent("tool definitions in request")
     messages = body.get("messages")
     if not isinstance(messages, list):
         raise UnsupportedContent("request has no messages list")
-    texts = (_text_of(m.get("content")) if isinstance(m, dict) else "" for m in messages)
+    texts = []
+    for m in messages:
+        if not isinstance(m, dict):
+            raise UnsupportedContent("message is not an object")
+        _reject_tool_calls(m, "request history")
+        texts.append(_text_of(m.get("content")))
     return "\n\n".join(t for t in texts if t)
 
 
-def completion_text(body: dict) -> str | None:
+def completion_text(body: dict) -> str:
     choices = body.get("choices")
     if not isinstance(choices, list):
-        return None
-    texts = [((c.get("message") or {}).get("content") or "") for c in choices if isinstance(c, dict)]
+        raise UnsupportedContent("reply has no choices list")
+    texts = []
+    for c in choices:
+        message = (c.get("message") if isinstance(c, dict) else None) or {}
+        _reject_tool_calls(message, "reply")
+        texts.append(message.get("content") or "")
     return "\n\n".join(t for t in texts if t)
 
 
