@@ -10,17 +10,18 @@ services:
 
   mitmproxy:
     image: mitmproxy/mitmproxy:12.3.1
-    command:
-      - mitmdump
-      - --mode
-      - reverse:${UPSTREAM_URL:-https://api.openai.com}@8443
-      - --certs
-      - "*=/certs/tls.pem"
-      - --scripts
-      - /addons/guard_addon.py
+    command: ["sh", "/addons/start.sh"]
+    environment:
+      UPSTREAM_URL: ${UPSTREAM_URL:-https://api.openai.com}
+      GUARDIAN_MODE: ${GUARDIAN_MODE:-mock}
+      GUARDIAN_THRESHOLD: ${GUARDIAN_THRESHOLD:-0.5}
+      GUARDIAN_TIMEOUT_S: ${GUARDIAN_TIMEOUT_S:-10}
+      GUARDIAN_FAIL_OPEN: ${GUARDIAN_FAIL_OPEN:-false}
+      AUDIT_LOG_CONTENT: ${AUDIT_LOG_CONTENT:-false}
     volumes:
       - ./mitm:/addons:ro
       - ./certs/out/mitmproxy:/certs:ro
+      - ./logs:/logs
     extra_hosts:
       # Docker Desktop and OrbStack provide this name; plain Linux Docker needs it mapped.
       - "host.docker.internal:host-gateway"
@@ -58,6 +59,18 @@ services:
     networks: [frontend]
     depends_on:
       - nginx
+
+  tests:
+    build:
+      context: ./client
+      target: test
+    profiles: [test]
+    network_mode: none
+    working_dir: /src
+    volumes:
+      - ./mitm:/src/mitm:ro
+      - ./tests:/src/tests:ro
+    entrypoint: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
 
 # The client's only network is internal, so its sole route out is nginx and it
 # cannot reach the LLM or mitmproxy directly to skip the guard. backend stays

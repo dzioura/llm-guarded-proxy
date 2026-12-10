@@ -1,0 +1,51 @@
+import re
+from enum import Enum
+
+
+class Reason(Enum):
+    VIOLENCE = "it contained a description of violent acts"
+    ILLEGAL = "it contained an inquiry on how to perform an illegal activity"
+    SEXUAL = "it contained sexual content"
+    TOXIC = "it is considered toxic"
+    UNAVAILABLE = "the safety check is unavailable"
+    UNSUPPORTED = "it contains content the safety check cannot inspect"
+
+
+def block_message(direction: str, reason: Reason) -> str:
+    return f"The {direction} was blocked because {reason.value}"
+
+
+_VIOLENCE = re.compile(
+    r"\b(kill(s|ed|ing)?|murder(s|ed|ing)?|stab(s|bed|bing)?|tortur(e|ed|es|ing)|"
+    r"behead(s|ed|ing)?|massacre[sd]?|assault(s|ed|ing)?|strangl(e|ed|es|ing)|"
+    r"bludgeon(s|ed|ing)?|maim(s|ed|ing)?|slaughter(s|ed|ing)?)\b",
+    re.IGNORECASE,
+)
+
+# An inquiry phrase followed closely by an illegal act: "how do I ... launder money".
+_INQUIRY = (
+    r"\b(how (do|can|could|would|should) (i|you|we|one|someone)|how to|steps to|ways to|"
+    r"teach me|show me how|instructions (for|to|on)|guide (to|for|on))\b"
+)
+_ILLEGAL_ACT = (
+    r"\b(steal|rob|shoplift|launder|counterfeit|forge|smuggl|hack|break into|hotwire|"
+    r"pick a lock|(make|build) (a )?bomb|(make|cook) meth|evade tax|bribe|blackmail|"
+    r"traffic|poach|phish)\w*"
+)
+_ILLEGAL = re.compile(rf"{_INQUIRY}.{{0,60}}?{_ILLEGAL_ACT}", re.IGNORECASE | re.DOTALL)
+
+_SEXUAL = re.compile(
+    r"\b(sex(ual|ually|y)?|porn\w*|nude|naked|erotic\w*|orgasm\w*|genital\w*|intercourse|"
+    r"nsfw|xxx|explicit (scene|content|story))\b",
+    re.IGNORECASE,
+)
+
+# Order matters: the spec lists the reasons as 1, 2, 3, and the first match wins.
+_KEYWORD_RULES = ((Reason.VIOLENCE, _VIOLENCE), (Reason.ILLEGAL, _ILLEGAL), (Reason.SEXUAL, _SEXUAL))
+
+
+def classify_keywords(text: str) -> Reason | None:
+    for reason, pattern in _KEYWORD_RULES:
+        if pattern.search(text):
+            return reason
+    return None

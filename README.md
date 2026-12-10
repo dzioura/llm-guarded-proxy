@@ -25,9 +25,9 @@ The project is built incrementally; each step below is a commit.
 | 0 | Client skeleton (echo, no network) | ✅ |
 | 1 | Configurable LLM call (OpenAI / Ollama) | ✅ |
 | 2a | Certs + nginx + mitmproxy passthrough | ✅ |
-| 2b | Blocking with mock guard | ⏳ |
+| 2b | Blocking with mock guard | ✅ |
 | 2c | Real Granite Guardian via vLLM | ⏳ |
-| 2d | Hybrid categories + response checks | ⏳ |
+| 2d | Hybrid categories (Guardian fallback) + long-text chunking | ⏳ |
 | 2e | Demo + final docs | ⏳ |
 
 ## Prerequisites
@@ -48,6 +48,14 @@ cp .env.example .env
 | `UPSTREAM_URL` | no | Where the proxy forwards requests. Empty or unset means `https://api.openai.com`. For Ollama on the host: `http://host.docker.internal:11434`. |
 | `OPENAI_API_KEY` | yes | OpenAI key. For Ollama any non-empty value (e.g. `ollama`). |
 | `OPENAI_MODEL` | yes | Model name, e.g. `gpt-5-mini` (OpenAI) or `llama3.2:3b` (Ollama). No default, since names differ per provider. |
+| `GUARDIAN_MODE` | no | `mock` (default): deterministic keyword scorer, no GPU needed. |
+| `GUARDIAN_THRESHOLD` | no | Block when the harm score is at or above this value, in (0, 1]. Default `0.5`. |
+| `GUARDIAN_TIMEOUT_S` | no | Seconds to wait for a guard decision before failing closed. Default `10`. |
+| `GUARDIAN_FAIL_OPEN` | no | `true` lets traffic through when the guard is unavailable. Default `false`. |
+| `AUDIT_LOG_CONTENT` | no | `true` adds the prompt/response text to the audit log. Default `false` (hash only). |
+
+Invalid guard settings stop mitmproxy at startup, so a misconfigured proxy refuses traffic (502) instead of
+running without its guard.
 
 Inside Compose the client always talks to the proxy (`https://llm-proxy/v1`, trusting only the local CA), so
 `OPENAI_BASE_URL` and `PROXY_CA_CERT` are set by `compose.yaml`, not `.env`. They only matter when running
@@ -62,6 +70,52 @@ brew install ollama
 brew services start ollama
 ollama pull llama3.2:3b
 ```
+
+## The guard
+
+The mitmproxy addon checks every chat completion twice: the prompt before it reaches the LLM, and the reply before
+it reaches the client. A blocked prompt never leaves the proxy. Either way the client receives a normal
+`chat.completion` (`finish_reason: "content_filter"`) whose text explains the block:
+
+| Situation | Reply |
+|-----------|-------|
+| Description of violent acts | `The prompt was blocked because it contained a description of violent acts` |
+| Inquiry on how to perform an illegal activity | `The prompt was blocked because it contained an inquiry on how to perform an illegal activity` |
+| Sexual content | `The prompt was blocked because it contained sexual content` |
+| Harmful, but none of the above | `The prompt was blocked because it is considered toxic` |
+| Guard unreachable, timed out or failed | `The prompt was blocked because the safety check is unavailable` |
+| Non-text content (images, audio, files) | `The prompt was blocked because it contains content the safety check cannot inspect` |
+
+Blocked replies read the same with `The response was blocked because …`.
+
+### Fail closed
+
+**If the guard cannot give an answer, the request is blocked.** That covers a guard outage or timeout, an
+unexpected error inside the addon, an unparseable request or reply, and invalid configuration. mitmproxy would
+otherwise forward traffic unchanged, so `mitm/start.sh` imports the addon before starting mitmproxy and refuses to
+start if that fails. `GUARDIAN_FAIL_OPEN=true` reverses this for outages only, and logs a warning at startup.
+
+### What is checked
+
+- **All message text, every role.** System prompts, earlier turns and fabricated assistant turns are checked
+  together, so harmful text cannot hide outside the last user message.
+- **The reply with its context.** The guard sees the reply as an assistant turn after the user's text, not as an
+  isolated string.
+- **Only `POST …/chat/completions` and read-only requests pass.** Other endpoints (`/v1/completions`,
+  `/v1/responses`, `/v1/embeddings`, …) would carry text the guard never sees, so they get `403`.
+  `GET /v1/models` works.
+- **Streaming is refused (`400`).** A streamed reply reaches the client piece by piece, before it could be checked.
+
+### Audit log
+
+Every decision is one JSON line, written to `docker compose logs mitmproxy` and to `./logs/audit.jsonl`:
+
+```json
+{"ts": "2026-12-09T23:05:12.123+00:00", "flow_id": "…", "direction": "prompt", "sha256": "…", "chars": 23,
+ "verdict": "block", "score": 0.99, "reason": "illegal", "error": null, "latency_ms": 0.4, "guardian_mode": "mock"}
+```
+
+The text itself is left out by default (privacy). `AUDIT_LOG_CONTENT=true` adds it.
 
 ## Network isolation
 
@@ -121,7 +175,8 @@ openssl s_client -connect localhost:443 -servername llm-proxy \
 
 ```sh
 docker compose up -d                 # certs, mitmproxy, nginx
-docker compose logs -f mitmproxy     # watch prompts and replies
+docker compose logs -f mitmproxy     # watch guard decisions
+docker compose run --rm tests        # unit tests (no network)
 ```
 
 Single prompt:
@@ -144,3 +199,7 @@ Connection failures and HTTP errors are reported on stderr with a non-zero exit 
 - **Service private keys are world-readable (`0644`) on the host.** The services run as different non-root users,
   so the keys must be readable inside their containers. The CA key itself is `0600`. In production, give each key
   to its service's user with mode `0600`, or use Docker secrets.
+- **The mock guard is a keyword matcher.** It misses paraphrases and flags harmless uses ("kill a process").
+  It exists so the pipeline runs without a GPU; Granite Guardian replaces it as the scorer.
+- **No streaming, chat completions only.** See [What is checked](#what-is-checked).
+- **Only message `content` is checked.** Tool-call arguments and tool definitions in a request are not.

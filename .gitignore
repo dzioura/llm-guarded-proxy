@@ -240,3 +240,7 @@ Icon?
 
 # Generated TLS material (CA key included)
 certs/out/
+
+# Audit logs; the folder is committed so it exists, owned by the user, before Docker mounts it
+logs/*
+!logs/.gitkeep
