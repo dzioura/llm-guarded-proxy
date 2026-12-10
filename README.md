@@ -99,7 +99,21 @@ OpenAI-shaped block replies validated against the `openai` SDK, and the audit lo
 
 ## AI usage
 
-Built with Claude Code as a pair programmer. I set the direction and the step-by-step plan, questioned its
-suggestions, reviewed every diff and made every commit. Claude wrote most of the code, tests and docs and ran
-the live experiments; the threshold, window size and block-reason design come from those measurements, and I
-chose among the options they produced.
+Built with Claude Code as a pair programmer. I set the architecture and the step-by-step plan, reviewed every
+diff and made every commit; Claude wrote most of the code, tests and docs and ran the live measurements. I also
+used a separate AI session as an independent reviewer of the plan and of each commit, and verified its findings
+before applying them.
+
+Where I steered it:
+- **Plan review before code:** added fail-closed behaviour, async hooks, unit tests, a no-GPU mock mode and a
+  structured audit log, which the first plan missed.
+- **Hardening from commit reviews:** network isolation so the client can't bypass the proxy, CA key isolation,
+  refusing tool calling, auditing every block.
+- **Real hardware:** got Guardian running on a GTX 1660 and an RTX 3070 Ti (driver/CUDA image compatibility,
+  memory limits, fp8 instead of fp16).
+- **Pushing on the results:** probed the threshold with "kill a process" and other alarming verbs, required long
+  text to be checked in chunks instead of truncated (testing that set the window size and exposed the
+  buried-sentence limit), tested text without spaces, and tried over 20 prompts for a real blocked reply instead
+  of faking one.
+- **Saying no:** rejected a dynamic threshold after measuring it, as not worth the extra complexity.
+- **Corrections:** outdated versions, unneeded config, and a realistic-looking `sk-...` key placeholder removed.
