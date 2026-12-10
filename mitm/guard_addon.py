@@ -7,7 +7,7 @@ from mitmproxy import http
 
 from audit import AuditLog
 from categories import Reason, block_message
-from guard import Guard, MockBackend, Verdict, VllmBackend
+from guard import DEFAULT_CHUNK_CHARS, Guard, MockBackend, Verdict, VllmBackend
 from openai_shapes import UnsupportedContent, block_completion, completion_text, error_body, prompt_text
 
 log = logging.getLogger("guard")
@@ -49,7 +49,11 @@ def _build_guard() -> Guard:
         )
     else:
         raise ValueError(f"unsupported GUARDIAN_MODE {mode!r}, expected mock or vllm")
-    return Guard(backend, threshold=threshold, timeout_s=timeout_s, fail_open=_env_bool("GUARDIAN_FAIL_OPEN", False))
+    chunk_chars = int(os.environ.get("GUARDIAN_CHUNK_CHARS") or DEFAULT_CHUNK_CHARS)
+    if chunk_chars < 200:
+        raise ValueError(f"GUARDIAN_CHUNK_CHARS must be at least 200, got {chunk_chars}")
+    return Guard(backend, threshold=threshold, timeout_s=timeout_s, fail_open=_env_bool("GUARDIAN_FAIL_OPEN", False),
+                 max_chars=chunk_chars)
 
 
 # Configuration errors raise at import, which start.sh turns into a container

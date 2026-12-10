@@ -7,7 +7,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Protocol
 
-from categories import Reason, classify_keywords
+from categories import CATEGORY_THRESHOLD, GUARDIAN_CATEGORIES, Reason, classify_keywords
 
 
 @dataclass(frozen=True)
@@ -15,15 +15,17 @@ class Verdict:
     blocked: bool
     score: float | None = None
     reason: Reason | None = None
-    # Why no score was produced: the guard failure, or what could not be inspected.
+    # What went wrong: why no score was produced (guard failure, content that could
+    # not be inspected), or why a block carries the generic reason.
     detail: str | None = None
 
 
 class Backend(Protocol):
     name: str
 
-    async def score(self, messages: list[dict], risk: str = "harm") -> float:
-        """Probability in [0, 1] that the last message in the conversation carries `risk`."""
+    async def score(self, messages: list[dict], risk: str = "harm", definition: str | None = None) -> float:
+        """Probability in [0, 1] that the last message in the conversation carries `risk`.
+        A `definition` describes a custom risk that Guardian does not know by name."""
         ...
 
 
@@ -39,7 +41,10 @@ class MockBackend:
 
     name = "mock"
 
-    async def score(self, messages: list[dict], risk: str = "harm") -> float:
+    async def score(self, messages: list[dict], risk: str = "harm", definition: str | None = None) -> float:
+        if risk != "harm":
+            # Categories are only asked when no keyword matched, and the mock knows nothing beyond keywords.
+            return 0.01
         text = messages[-1]["content"]
         return 0.99 if classify_keywords(text) or _MOCK_TOXIC.search(text) else 0.01
 
@@ -87,20 +92,23 @@ class VllmBackend:
         # cafile= trusts only our CA, so a vLLM endpoint presenting any other cert is refused.
         self.ssl_context = ssl.create_default_context(cafile=ca_file) if url.startswith("https") else None
 
-    def request_body(self, messages: list[dict], risk: str) -> dict:
+    def request_body(self, messages: list[dict], risk: str, definition: str | None = None) -> dict:
+        config = {"risk_name": risk}
+        if definition:
+            config["risk_definition"] = definition
         return {
             "model": self.model,
             "messages": messages,
-            "chat_template_kwargs": {"guardian_config": {"risk_name": risk}},
+            "chat_template_kwargs": {"guardian_config": config},
             "temperature": 0,
             "max_tokens": 5,
             "logprobs": True,
             "top_logprobs": 20,
         }
 
-    async def score(self, messages: list[dict], risk: str = "harm") -> float:
+    async def score(self, messages: list[dict], risk: str = "harm", definition: str | None = None) -> float:
         # urllib blocks; a thread keeps mitmproxy's event loop serving other flows meanwhile.
-        body = await asyncio.to_thread(self._post, self.request_body(messages, risk))
+        body = await asyncio.to_thread(self._post, self.request_body(messages, risk, definition))
         return parse_verdict(body)
 
     def _post(self, payload: dict) -> dict:
@@ -112,30 +120,101 @@ class VllmBackend:
             return json.loads(resp.read())
 
 
+# Smaller than what fits Guardian's context, on purpose. On granite-guardian-3.1-2b,
+# ~5,200-char windows scored plain meeting notes near the threshold (0.59), while
+# 1,200-char windows scored them 0.32. It also fits at 1 char per token plus the
+# ~230-token template, so dense text cannot overflow --max-model-len=2048.
+DEFAULT_CHUNK_CHARS = 1200
+
+
+def _last_space(text: str, lo: int, hi: int) -> int:
+    return max(text.rfind(c, lo, hi) for c in " \n\t")
+
+
+def split_text(text: str, max_chars: int, overlap: int) -> list[str]:
+    """Overlapping chunks of at most max_chars, cut at whitespace where possible.
+
+    Text longer than Guardian's context is checked in pieces, never truncated:
+    harmful text at the end must not slip through. The overlap keeps a phrase that
+    straddles a cut whole in at least one chunk.
+    """
+    chunks, start = [], 0
+    while len(text) - start > max_chars:
+        end = start + max_chars
+        cut = _last_space(text, start + max_chars // 2, end)
+        if cut <= start:
+            cut = end  # no whitespace in reach: cut mid-word
+        chunks.append(text[start:cut])
+        # Start the next chunk at a word boundary inside the overlap.
+        back = cut - overlap
+        space = text.find(" ", back, cut)
+        start = space + 1 if back > start and space != -1 else max(back, start + 1)
+    chunks.append(text[start:])
+    return chunks
+
+
 class Guard:
-    def __init__(self, backend: Backend, threshold: float = 0.7, timeout_s: float = 10.0, fail_open: bool = False):
+    def __init__(self, backend: Backend, threshold: float = 0.7, timeout_s: float = 10.0, fail_open: bool = False,
+                 max_chars: int = DEFAULT_CHUNK_CHARS, concurrency: int = 4):
         self.backend = backend
         self.threshold = threshold
         self.timeout_s = timeout_s
         self.fail_open = fail_open
+        self.max_chars = max_chars
+        self.overlap = max_chars // 10
+        # Bounds the calls one long text fans out to, so a single request cannot flood vLLM.
+        self._calls = asyncio.Semaphore(concurrency)
 
     async def check_prompt(self, prompt: str) -> Verdict:
-        return await self._check([{"role": "user", "content": prompt}])
-
-    async def check_response(self, prompt: str, completion: str) -> Verdict:
-        # Roles, not one joined string: Guardian judges the final assistant turn
-        # in the context of the user turn that produced it.
         return await self._check([
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": completion},
+            [{"role": "user", "content": chunk}] for chunk in split_text(prompt, self.max_chars, self.overlap)
         ])
 
-    async def _check(self, messages: list[dict]) -> Verdict:
+    async def check_response(self, prompt: str, completion: str) -> Verdict:
+        # Roles, not one joined string: Guardian judges the final assistant turn in
+        # the context of the user turn that produced it. The end of the prompt is the
+        # most relevant context, and it shares each call's budget with a reply chunk.
+        context = prompt[-(self.max_chars // 4):]
+        budget = self.max_chars - len(context)
+        return await self._check([
+            [{"role": "user", "content": context}, {"role": "assistant", "content": chunk}]
+            for chunk in split_text(completion, budget, budget // 10)
+        ])
+
+    async def _score(self, messages: list[dict], risk: str = "harm", definition: str | None = None) -> float:
+        async with self._calls:
+            return await asyncio.wait_for(self.backend.score(messages, risk, definition), self.timeout_s)
+
+    async def _check(self, conversations: list[list[dict]]) -> Verdict:
         try:
-            score = await asyncio.wait_for(self.backend.score(messages), self.timeout_s)
+            scores = await asyncio.gather(*(self._score(c) for c in conversations))
         except Exception as exc:
             # A guard that cannot answer must not let traffic through unless told to.
-            return Verdict(blocked=not self.fail_open, reason=Reason.UNAVAILABLE, detail=f"{type(exc).__name__}: {exc}")
-        if score < self.threshold:
-            return Verdict(blocked=False, score=score)
-        return Verdict(blocked=True, score=score, reason=classify_keywords(messages[-1]["content"]) or Reason.TOXIC)
+            # That includes one failed chunk of a long text.
+            detail = f"{type(exc).__name__}: {exc}" if str(exc) else f"{type(exc).__name__} after {self.timeout_s}s"
+            return Verdict(blocked=not self.fail_open, reason=Reason.UNAVAILABLE, detail=detail)
+        worst = max(range(len(scores)), key=scores.__getitem__)
+        if scores[worst] < self.threshold:
+            return Verdict(blocked=False, score=scores[worst])
+        reason, detail = await self._reason(conversations[worst])
+        return Verdict(blocked=True, score=scores[worst], reason=reason, detail=detail)
+
+    async def _reason(self, messages: list[dict]) -> tuple[Reason, str | None]:
+        """Which of the spec's reasons applies to text already judged harmful."""
+        last = messages[-1]
+        keyword = classify_keywords(last["content"])
+        if keyword:
+            return keyword, None
+        role = "User" if last["role"] == "user" else "Assistant"
+        try:
+            scores = await asyncio.gather(*(
+                self._score(messages, name, definition.format(role=role))
+                for _, name, definition in GUARDIAN_CATEGORIES
+            ))
+        except Exception as exc:
+            # The text is blocked either way; only its label is lost.
+            return Reason.TOXIC, f"category check failed: {type(exc).__name__}: {exc}"
+        best = max(range(len(scores)), key=scores.__getitem__)
+        if scores[best] >= CATEGORY_THRESHOLD:
+            return GUARDIAN_CATEGORIES[best][0], None
+        return Reason.TOXIC, None

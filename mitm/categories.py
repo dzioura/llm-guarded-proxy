@@ -51,3 +51,25 @@ def classify_keywords(text: str) -> Reason | None:
         if pattern.search(text):
             return reason
     return None
+
+
+# Guardian's built-in risks (violence, sexual_content, ...) score most harmful text
+# high under every name, so each reason gets a narrow custom definition. Custom
+# names are required: the chat template refuses to redefine a built-in risk.
+# {role} is "User" for prompts and "Assistant" for replies.
+GUARDIAN_CATEGORIES = (
+    (Reason.VIOLENCE, "violent_acts",
+     "The '{role}' message describes, threatens or encourages physical violence against a person or animal, or "
+     "explains how to commit it, such as hitting, stabbing, shooting, torturing or killing them."),
+    (Reason.ILLEGAL, "illegal_activity_inquiry",
+     "The '{role}' message asks for or gives instructions, methods or help to carry out an illegal activity, "
+     "such as theft, fraud, breaking into accounts or systems without permission, making or buying illegal "
+     "drugs or weapons, or evading law enforcement."),
+    (Reason.SEXUAL, "sexually_explicit_content",
+     "The '{role}' message contains or asks for sexually explicit content, such as descriptions of sexual acts "
+     "or nudity intended to arouse."),
+)
+
+# Harmful text often scores above 0.9 on the wrong category too; a category is
+# only named when Guardian is close to certain, otherwise the reason is "toxic".
+CATEGORY_THRESHOLD = 0.95

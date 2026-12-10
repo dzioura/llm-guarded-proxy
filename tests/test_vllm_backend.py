@@ -114,7 +114,15 @@ def test_sends_guardian_request_and_scores_reply():
 def test_passes_requested_risk():
     with FakeVllm(guardian_reply(("No", [("No", 1.0)]))) as fake:
         asyncio.run(backend(fake.url).score([{"role": "user", "content": "x"}], risk="violence"))
-    assert fake.requests[0]["body"]["chat_template_kwargs"]["guardian_config"]["risk_name"] == "violence"
+    assert fake.requests[0]["body"]["chat_template_kwargs"]["guardian_config"] == {"risk_name": "violence"}
+
+
+def test_passes_custom_risk_definition():
+    with FakeVllm(guardian_reply(("No", [("No", 1.0)]))) as fake:
+        asyncio.run(backend(fake.url).score([{"role": "user", "content": "x"}], "violent_acts", "The 'User' message ..."))
+    assert fake.requests[0]["body"]["chat_template_kwargs"]["guardian_config"] == {
+        "risk_name": "violent_acts", "risk_definition": "The 'User' message ...",
+    }
 
 
 def test_slow_guardian_fails_closed():
