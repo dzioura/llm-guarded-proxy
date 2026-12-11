@@ -92,7 +92,10 @@ services:
       - ./nginx/templates:/etc/nginx/templates:ro
       - ./certs/out/nginx:/certs:ro
     ports:
-      - "443:443"
+      # Only for host-side checks (demo.sh, openssl s_client); the client uses the
+      # compose network. Loopback keeps the proxy off the LAN, and 8443 leaves 443
+      # to whatever else the machine runs.
+      - "127.0.0.1:${PROXY_PORT:-8443}:443"
     networks:
       frontend:
         aliases: [llm-proxy]

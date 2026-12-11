@@ -21,6 +21,7 @@ cp .env.example .env
 | `GUARDIAN_CHUNK_CHARS` | no | Longer text is checked in overlapping windows of this many characters. Default `1200`, see [Long text](long-text.md). |
 | `GUARDIAN_FAIL_OPEN` | no | `true` lets traffic through when the guard is unavailable. Default `false`. |
 | `AUDIT_LOG_CONTENT` | no | `true` adds the prompt/response text to the audit log. Default `false` (hash only). |
+| `PROXY_PORT` | no | Host port for the proxy, bound to `127.0.0.1` only; used for host-side checks (`demo.sh`, `openssl s_client`). Default `8443`. |
 | `COMPOSE_PROFILES` | no | `guardian` starts the local vLLM service. Leave unset for mock mode or a remote vLLM. |
 | `HF_TOKEN` | no | Hugging Face token for faster model downloads. |
 | `VLLM_*` | no | vLLM tuning for the compose service, see [Guardian setup](guardian-setup.md#vllm-settings). |

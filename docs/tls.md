@@ -41,6 +41,6 @@ the exception: that hop is plain HTTP with an API key, allowed only with `GUARDI
 Check the proxy's certificate from the host:
 
 ```sh
-openssl s_client -connect localhost:443 -servername llm-proxy \
+openssl s_client -connect localhost:8443 -servername llm-proxy \
   -CAfile certs/out/ca.crt -verify_hostname llm-proxy -x509_strict </dev/null | grep 'Verify return'
 ```

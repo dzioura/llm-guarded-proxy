@@ -16,5 +16,8 @@ docker compose run --rm -e OPENAI_BASE_URL=https://api.openai.com/v1 -e PROXY_CA
 ```
 
 nginx keeps internet access because Docker does not publish ports for containers that are only on internal
-networks, and `localhost:443` is needed for host-side checks. That is not a bypass: nginx only forwards to its
+networks, and `localhost:8443` is needed for host-side checks. That is not a bypass: nginx only forwards to its
 fixed `proxy_pass` target, which the client cannot change.
+
+That port is published on `127.0.0.1` only, so the proxy is not reachable from the LAN, and on 8443 so it leaves
+443 free on the host. Set `PROXY_PORT` if 8443 is taken.
