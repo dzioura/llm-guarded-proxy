@@ -39,9 +39,45 @@ ask() {
 
 restore_mitmproxy() { dc up -d --wait mitmproxy >/dev/null 2>&1; }
 
+# Services created but not yet running or healthy; vLLM's healthcheck is what makes a first start slow.
+pending_services() {
+    docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' |
+        awk '$2 == "created" || $2 == "restarting" || $3 == "starting" { printf "%s ", $1 }'
+}
+
+# On a terminal, shows what setup is really doing: Compose's own pull and build
+# progress, then one live line naming the services still starting and the
+# latest vLLM log line (model download and load). Recorded runs stay quiet.
+start_stack() {
+    if [ ! -t 1 ]; then
+        dc up -d --wait >/dev/null && dc build client >/dev/null
+        return
+    fi
+    docker compose pull --ignore-buildable && docker compose build certs client || return 1
+
+    local log pid start pending detail width
+    log=$(mktemp)
+    dc up -d --wait >"$log" 2>&1 &
+    pid=$!
+    start=$SECONDS
+    width=$(( $(tput cols 2>/dev/null || echo 100) - 1 ))
+    while kill -0 "$pid" 2>/dev/null; do
+        pending=$(pending_services)
+        detail=""
+        case " $pending " in
+            *" vllm "*) detail=" | vllm: $(docker compose logs --tail 1 --no-log-prefix vllm 2>/dev/null | tr '\r' '\n' | tail -n 1)" ;;
+        esac
+        printf '\r\033[K%s' "$(printf 'starting [%ss] %s%s' "$((SECONDS - start))" "${pending:-containers}" "$detail" | cut -c1-"$width")"
+        sleep 2
+    done
+    printf '\r\033[K'
+    wait "$pid" || { cat "$log"; rm -f "$log"; return 1; }
+    rm -f "$log"
+    echo "stack ready in $((SECONDS - start))s"
+}
+
 section "Setup"
-dc up -d --wait >/dev/null || { echo "docker compose up failed"; exit 1; }
-dc build client >/dev/null || { echo "client build failed"; exit 1; }
+start_stack || { echo "setup failed"; exit 1; }
 MODE=$(dc exec -T mitmproxy sh -c 'echo "$GUARDIAN_MODE threshold=$GUARDIAN_THRESHOLD"')
 echo "guard: $MODE"
 
