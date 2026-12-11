@@ -73,6 +73,7 @@ of OpenAI: [docs/demo-output.txt](docs/demo-output.txt).
 - One harmful sentence buried in long harmless text is missed. [measurements](docs/long-text.md#a-harmful-sentence-buried-in-harmless-text-is-missed)
 - Some technical questions and long technical text are blocked ("nuke node_modules", an ops runbook). [measurements](docs/threshold.md)
 - Text without spaces lowers scores; two of six harmful examples passed. [measurements](docs/long-text.md#text-without-spaces)
+- Encoded prompts (a number cipher) pass the prompt check; only a reply that is harmful once decoded is caught. [measurements](docs/guard.md#reply-checks-in-practice)
 - Hate speech can be labeled as violence. [details](docs/guard.md#block-reason)
 - No streaming, no tool calling, chat completions only. [details](docs/guard.md#what-is-checked)
 - Long text is slow on a small GPU (~13 s for 7,800 characters on a GTX 1660). [details](docs/long-text.md#window-size)
@@ -105,7 +106,7 @@ Where I steered it:
   memory limits, fp8 instead of fp16).
 - **Pushing on the results:** probed the threshold with "kill a process" and other alarming verbs, required long
   text to be checked in chunks instead of truncated (testing that set the window size and exposed the
-  buried-sentence limit), tested text without spaces, and tried over 20 prompts for a real blocked reply instead
-  of faking one.
+  buried-sentence limit), tested text without spaces, and kept trying prompts for a real blocked reply instead
+  of faking one, until a number cipher got past the prompt check and the reply check caught the answer.
 - **Saying no:** rejected a dynamic threshold after measuring it, as not worth the extra complexity.
 - **Corrections:** outdated versions, unneeded config, and a realistic-looking `sk-...` key placeholder removed.
