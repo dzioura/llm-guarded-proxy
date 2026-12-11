@@ -3,6 +3,8 @@ name: llm-guarded-proxy
 services:
   certs:
     build: ./certs
+    # The image copies gen-certs.sh; rebuild so up never runs a stale copy.
+    pull_policy: build
     # Holds the CA key and needs nothing from the network.
     network_mode: none
     volumes:
