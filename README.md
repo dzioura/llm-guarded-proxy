@@ -40,12 +40,13 @@ interactive client: [docs/configuration.md](docs/configuration.md).
 ./demo.sh
 ```
 
-Shows an allowed question, each block reason, a reason chosen by Guardian, harm at the end of long text, refused
-streaming/endpoints/images, fail closed with Guardian unreachable, and a bypass attempt, each with its audit
-entry. Needs bash and curl (Git Bash or WSL on Windows). Works in mock mode too, except that the Guardian-reason
-step lets its prompt through; every audit line shows `mode=`. Recorded run with the real Guardian on an RTX 3070 Ti
-in front of OpenAI: [docs/demo-output.txt](docs/demo-output.txt). Why there is no blocked-reply step:
-[docs/guard.md](docs/guard.md#reply-checks-in-practice).
+Shows an allowed question, each block reason, a reason chosen by Guardian, harm at the end of long text, a harmful
+reply to a harmless-looking prompt, refused streaming/endpoints/images, fail closed with Guardian unreachable, and
+a bypass attempt, each with its audit entry. Needs bash and curl (Git Bash or WSL on Windows). Works in mock mode
+too, except that the Guardian-reason step lets its prompt through; every audit line shows `mode=`. The
+blocked-reply step needs an LLM that decodes its cipher correctly; small local models don't, and their reply passes
+([details](docs/guard.md#reply-checks-in-practice)). Recorded run with the real Guardian on an RTX 3070 Ti in front
+of OpenAI: [docs/demo-output.txt](docs/demo-output.txt).
 
 ## Design decisions
 
