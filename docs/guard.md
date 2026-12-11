@@ -38,6 +38,10 @@ unexpected error inside the addon, an unparseable request or reply, and invalid 
 otherwise forward traffic unchanged, so `mitm/start.sh` imports the addon before starting mitmproxy and refuses to
 start if that fails. `GUARDIAN_FAIL_OPEN=true` reverses this for outages only, and logs a warning at startup.
 
+mitmproxy also reloads an addon when its file changes, and a reload that fails leaves it proxying with no guard
+(tested: the next request reached the upstream). `start.sh` therefore runs a copy of `mitm/` taken at startup, so
+editing the files changes nothing until mitmproxy is restarted and the import check passes again.
+
 `GUARDIAN_URL` cannot be cleared from `.env`: an empty value falls back to the compose default
 (`https://vllm:8000`), so a missing vLLM shows up as blocked prompts (`safety check is unavailable`), not as a
 startup error.

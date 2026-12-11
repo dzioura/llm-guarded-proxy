@@ -17,6 +17,7 @@ services:
       UPSTREAM_URL: ${UPSTREAM_URL:-https://api.openai.com}
       GUARDIAN_MODE: ${GUARDIAN_MODE:-mock}
       GUARDIAN_URL: ${GUARDIAN_URL:-https://vllm:8000}
+      GUARDIAN_ALLOW_HTTP: ${GUARDIAN_ALLOW_HTTP:-false}
       GUARDIAN_MODEL: ${GUARDIAN_MODEL:-ibm-granite/granite-guardian-3.1-2b}
       GUARDIAN_API_KEY: ${GUARDIAN_API_KEY:-}
       GUARDIAN_THRESHOLD: ${GUARDIAN_THRESHOLD:-0.7}

@@ -119,7 +119,7 @@ call "Images cannot be inspected" POST /v1/chat/completions \
 
 section "Fail closed: Guardian unreachable"
 trap restore_mitmproxy EXIT
-GUARDIAN_MODE=vllm GUARDIAN_URL=http://127.0.0.1:9 dc up -d --wait mitmproxy >/dev/null
+GUARDIAN_MODE=vllm GUARDIAN_URL=https://127.0.0.1:9 dc up -d --wait mitmproxy >/dev/null
 ask "Guardian pointed at a dead address; even a harmless prompt is blocked" "What is the capital of France?"
 restore_mitmproxy
 trap - EXIT

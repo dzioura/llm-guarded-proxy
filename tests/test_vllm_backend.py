@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -95,7 +96,25 @@ class FakeVllm:
 
 
 def backend(url, timeout_s=5.0, api_key=None):
-    return VllmBackend(url=url, model="ibm-granite/granite-guardian-3.1-2b", timeout_s=timeout_s, api_key=api_key)
+    # The fake server speaks plain HTTP.
+    return VllmBackend(url=url, model="ibm-granite/granite-guardian-3.1-2b", timeout_s=timeout_s, api_key=api_key,
+                       allow_http=True)
+
+
+def test_plain_http_needs_opt_in():
+    with pytest.raises(ValueError, match="GUARDIAN_ALLOW_HTTP"):
+        VllmBackend(url="http://gpu-host:8000", model="m", timeout_s=1)
+
+
+def test_https_verifies_certificates():
+    b = VllmBackend(url="https://vllm:8000", model="m", timeout_s=1)
+    assert b.ssl_context.verify_mode == ssl.CERT_REQUIRED and b.ssl_context.check_hostname
+
+
+@pytest.mark.parametrize("url", ["vllm:8000", "ftp://vllm:8000", "HTTPS://vllm:8000"])
+def test_other_urls_are_refused(url):
+    with pytest.raises(ValueError, match="must start with"):
+        VllmBackend(url=url, model="m", timeout_s=1)
 
 
 def test_sends_guardian_request_and_scores_reply():

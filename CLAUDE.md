@@ -15,6 +15,8 @@ How to work in this repo. What the project is and why it is built this way: READ
 
 ## Running it
 - Tests (no network, no GPU): `docker compose run --rm tests`. Run them after every code change.
+- mitmproxy runs a copy of `mitm/` taken at startup, so code changes take effect only after
+  `docker compose up -d --wait --force-recreate mitmproxy`.
 - The stack: `docker compose up -d --wait`. `GUARDIAN_MODE=mock` needs no GPU; `vllm` uses `GUARDIAN_URL`,
   and the `guardian` profile starts vLLM locally (NVIDIA GPU, see docs/guardian-setup.md).
 - One prompt through the proxy: `docker compose run --rm --no-deps -T client "prompt"`.

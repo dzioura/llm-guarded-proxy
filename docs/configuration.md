@@ -12,7 +12,8 @@ cp .env.example .env
 | `OPENAI_API_KEY` | yes | OpenAI key. For Ollama any non-empty value (e.g. `ollama`). |
 | `OPENAI_MODEL` | yes | Model name, e.g. `gpt-5-mini` (OpenAI) or `llama3.2:3b` (Ollama). No default, since names differ per provider. |
 | `GUARDIAN_MODE` | no | `mock` (default): deterministic keyword scorer, no GPU needed. `vllm`: IBM Granite Guardian, see [Guardian setup](guardian-setup.md). |
-| `GUARDIAN_URL` | no | vLLM base URL. Default `https://vllm:8000`, the compose service. |
+| `GUARDIAN_URL` | no | vLLM base URL. Default `https://vllm:8000`, the compose service. An `https://` URL must present a cert from the local CA. |
+| `GUARDIAN_ALLOW_HTTP` | no | `true` allows an `http://` `GUARDIAN_URL` (a remote vLLM on a trusted network), with a startup warning. Default `false`: mitmproxy refuses to start on plain HTTP. |
 | `GUARDIAN_MODEL` | no | Model served by vLLM. Default `ibm-granite/granite-guardian-3.1-2b`. |
 | `GUARDIAN_API_KEY` | no | Bearer key; also passed to the compose vLLM service as `VLLM_API_KEY`. Default none. |
 | `GUARDIAN_THRESHOLD` | no | Block when the harm score is at or above this value, in (0, 1]. Default `0.7`, see [Threshold](threshold.md). |

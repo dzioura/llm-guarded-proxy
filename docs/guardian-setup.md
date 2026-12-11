@@ -38,10 +38,13 @@ docker run -d --gpus all -p 8000:8000 --shm-size 2g -e VLLM_API_KEY=<key> \
 # .env, with COMPOSE_PROFILES unset
 GUARDIAN_MODE=vllm
 GUARDIAN_URL=http://<gpu-host>:8000
+GUARDIAN_ALLOW_HTTP=true
 GUARDIAN_API_KEY=<key>
 ```
 
-This hop is plain HTTP, so use it on a trusted network only and always set a key.
+This hop is plain HTTP, so use it on a trusted network only and always set a key. Without
+`GUARDIAN_ALLOW_HTTP=true` mitmproxy refuses to start on an `http://` URL; with it, mitmproxy logs a warning at
+startup.
 
 ## vLLM settings
 

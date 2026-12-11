@@ -34,7 +34,7 @@ its service's user with mode `0600`, or use Docker secrets.
 | mitmproxy → vLLM | TLS, cert from local CA | the guard trusts only the local CA; name `vllm` must match |
 
 A remote vLLM for development ([Guardian setup](guardian-setup.md#on-another-machine-a-gpu-server-on-the-lan)) is
-the exception: that hop is plain HTTP with an API key.
+the exception: that hop is plain HTTP with an API key, allowed only with `GUARDIAN_ALLOW_HTTP=true`.
 
 ## Checking it
 

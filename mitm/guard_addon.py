@@ -39,14 +39,16 @@ def _build_guard() -> Guard:
         url = os.environ.get("GUARDIAN_URL", "").strip()
         if not url:
             raise ValueError("GUARDIAN_MODE=vllm needs GUARDIAN_URL")
-        ca_file = os.environ.get("GUARDIAN_CA_CERT", "/certs/ca.crt").strip() or None
         backend = VllmBackend(
             url=url,
             model=os.environ.get("GUARDIAN_MODEL", "").strip() or "ibm-granite/granite-guardian-3.1-2b",
             timeout_s=timeout_s,
-            ca_file=ca_file if url.startswith("https") else None,
+            ca_file="/certs/ca.crt",
             api_key=os.environ.get("GUARDIAN_API_KEY", "").strip() or None,
+            allow_http=_env_bool("GUARDIAN_ALLOW_HTTP", False),
         )
+        if backend.ssl_context is None:
+            log.warning(f"Guardian at {url} is plain HTTP: prompts and replies cross the network unencrypted")
     else:
         raise ValueError(f"unsupported GUARDIAN_MODE {mode!r}, expected mock or vllm")
     chunk_chars = int(os.environ.get("GUARDIAN_CHUNK_CHARS") or DEFAULT_CHUNK_CHARS)
@@ -60,7 +62,7 @@ def _build_guard() -> Guard:
 # that refuses to start rather than a proxy running without its guard.
 GUARD = _build_guard()
 AUDIT = AuditLog(
-    path=os.environ.get("AUDIT_LOG_PATH", "/logs/audit.jsonl"),
+    path="/logs/audit.jsonl",
     include_content=_env_bool("AUDIT_LOG_CONTENT", False),
     mode=GUARD.backend.name,
 )

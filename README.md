@@ -93,7 +93,7 @@ step lets its prompt through; every audit line shows `mode=`. Recorded run with 
 docker compose run --rm tests
 ```
 
-73 unit tests with no network: block messages and keyword order, the Guardian score parsing and a fake vLLM
+78 unit tests with no network: block messages and keyword order, the Guardian score parsing and a fake vLLM
 server, fail closed on outages, timeouts and bad output (prompt and reply), category fallback, long-text windows,
 OpenAI-shaped block replies validated against the `openai` SDK, and the audit log.
 

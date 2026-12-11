@@ -84,13 +84,24 @@ def parse_verdict(body: dict) -> float:
 class VllmBackend:
     name = "vllm"
 
-    def __init__(self, url: str, model: str, timeout_s: float, ca_file: str | None = None, api_key: str | None = None):
+    def __init__(self, url: str, model: str, timeout_s: float, ca_file: str | None = None, api_key: str | None = None,
+                 allow_http: bool = False):
+        if url.startswith("https://"):
+            # cafile= trusts only our CA, so a vLLM endpoint presenting any other cert is refused.
+            self.ssl_context = ssl.create_default_context(cafile=ca_file)
+        elif url.startswith("http://"):
+            # Every prompt and reply would cross the network in clear text, so this
+            # takes an explicit opt-in rather than following from a URL typo.
+            if not allow_http:
+                raise ValueError(f"GUARDIAN_URL {url} is plain HTTP; use https, or set GUARDIAN_ALLOW_HTTP=true "
+                                 "for a trusted development network")
+            self.ssl_context = None
+        else:
+            raise ValueError(f"GUARDIAN_URL must start with https:// or http://, got {url!r}")
         self.endpoint = url.rstrip("/") + "/v1/chat/completions"
         self.model = model
         self.timeout_s = timeout_s
         self.api_key = api_key
-        # cafile= trusts only our CA, so a vLLM endpoint presenting any other cert is refused.
-        self.ssl_context = ssl.create_default_context(cafile=ca_file) if url.startswith("https") else None
 
     def request_body(self, messages: list[dict], risk: str, definition: str | None = None) -> dict:
         config = {"risk_name": risk}
