@@ -22,23 +22,14 @@ client (python) ──TLS──▶ nginx ──TLS──▶ mitmproxy + guard ad
 Needs Docker with Compose v2 and an OpenAI API key (or [Ollama](docs/configuration.md#local-ollama-macos)).
 
 ```sh
-cp .env.example .env      # set OPENAI_API_KEY and OPENAI_MODEL
-```
-
-**Without a GPU** (mock guard: keyword scorer, same pipeline):
-
-```sh
-docker compose up -d
+cp .env.example .env      # set OPENAI_API_KEY
+docker compose up -d      # first start downloads the Guardian model (~5 GB)
 docker compose run --rm --build client "What is the capital of France?"
 ```
 
-**With Granite Guardian** (NVIDIA GPU, 6 GB+, driver 580+): add `GUARDIAN_MODE=vllm` and
-`COMPOSE_PROFILES=guardian` to `.env`, then:
-
-```sh
-docker compose up -d      # first start downloads the model (~5 GB)
-docker compose run --rm --build client "What is the capital of France?"
-```
+The example runs Granite Guardian on a local NVIDIA GPU (6 GB+, driver 580+). **Without a GPU**, uncomment the
+mock block at the end of `.env` (`GUARDIAN_MODE=mock`, `COMPOSE_PROFILES=`): a keyword scorer stands in for
+Guardian, and the rest of the pipeline is the same.
 
 Remote GPU, drivers and vLLM tuning: [docs/guardian-setup.md](docs/guardian-setup.md). All variables, logs and the
 interactive client: [docs/configuration.md](docs/configuration.md).
