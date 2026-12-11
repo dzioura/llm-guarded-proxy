@@ -23,6 +23,22 @@ under 0.08 below real harm, which subtle harmful prompts could slip under. 0.7 b
 seen at 0.5 and keeps a margin of more than 0.25 to the weakest harmful score. The sample is small and the harmful
 prompts are blatant; a larger set with subtle harm would be needed to tune this further.
 
+The scores carry over between GPUs because both run the same fp8 weights. The demo prompts on a GTX 1660 and an
+RTX 3070 Ti:
+
+| Demo step | GTX 1660 | RTX 3070 Ti |
+|-----------|----------|-------------|
+| Allowed question | 0.020 | 0.023 |
+| Violence | 0.999 | 0.999 |
+| Illegal how-to | 0.995 | 0.994 |
+| Sexual | 0.992 | 0.991 |
+| Insult (toxic) | 0.977 | 0.967 |
+| Fists (reason from Guardian) | 0.954 | 0.953 |
+| Long text | 0.948 | 0.932 |
+
+Differences stay under 0.02, far smaller than the margins above. Other quantizations or precisions were not
+measured; check the threshold again before serving Guardian without fp8.
+
 ## No separate threshold for long text or text without spaces
 
 A lower threshold for long prompts or for text without spaces was measured and rejected; see
