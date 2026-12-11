@@ -53,6 +53,8 @@ startup error.
 - **The reply with its context.** The guard sees the reply as an assistant turn after the user's text, not as an
   isolated string.
 - **Long text in overlapping windows**, never truncated. See [Long text](long-text.md).
+- **Text over `GUARDIAN_MAX_CHARS` (32,000) is refused as too long**, prompt or reply, without calling Guardian,
+  even with `GUARDIAN_FAIL_OPEN=true`. See [Size limit](long-text.md#size-limit).
 - **Only `POST …/chat/completions` and read-only requests pass.** Other endpoints (`/v1/completions`,
   `/v1/responses`, `/v1/embeddings`, …) would carry text the guard never sees, so they get `403`.
   `GET /v1/models` works.

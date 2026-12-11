@@ -19,6 +19,8 @@ cp .env.example .env
 | `GUARDIAN_THRESHOLD` | no | Block when the harm score is at or above this value, in (0, 1]. Default `0.7`, see [Threshold](threshold.md). |
 | `GUARDIAN_TIMEOUT_S` | no | Seconds to wait for each Guardian call before failing closed. Default `10`. |
 | `GUARDIAN_CHUNK_CHARS` | no | Longer text is checked in overlapping windows of this many characters. Default `1200`, see [Long text](long-text.md). |
+| `GUARDIAN_MAX_CHARS` | no | Longer prompts and replies are blocked as too long, without calling Guardian. At least `GUARDIAN_CHUNK_CHARS`. Default `32000`, see [Long text](long-text.md#size-limit). |
+| `PROXY_MAX_BODY_SIZE` | no | nginx's request body limit (`client_max_body_size`); larger requests get HTTP 413. Default `1m`. Raise it with `GUARDIAN_MAX_CHARS` past ~250,000. |
 | `GUARDIAN_FAIL_OPEN` | no | `true` lets traffic through when the guard is unavailable. Default `false`. |
 | `AUDIT_LOG_CONTENT` | no | `true` adds the prompt/response text to the audit log. Default `false` (hash only). |
 | `PROXY_PORT` | no | Host port for the proxy, bound to `127.0.0.1` only; used for host-side checks (`demo.sh`, `openssl s_client`). Default `8443`. |

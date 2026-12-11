@@ -76,7 +76,7 @@ of OpenAI: [docs/demo-output.txt](docs/demo-output.txt).
 - Encoded prompts (a number cipher) pass the prompt check; only a reply that is harmful once decoded is caught. [measurements](docs/guard.md#reply-checks-in-practice)
 - Hate speech can be labeled as violence. [details](docs/guard.md#block-reason)
 - No streaming, no tool calling, chat completions only. [details](docs/guard.md#what-is-checked)
-- Long text is slow on a small GPU (~13 s for 7,800 characters on a GTX 1660). [details](docs/long-text.md#window-size)
+- Text over 32,000 characters is refused, not checked (configurable). Within that, one long request can slow others on a small GPU (11 s for 31,900 characters on a GTX 1660). [details](docs/long-text.md#size-limit)
 - Service private keys are `0644` on the host. [details](docs/tls.md#certificate-layout)
 - The mock guard is only a keyword matcher. [details](docs/guard.md#the-mock-guard)
 
@@ -86,7 +86,7 @@ of OpenAI: [docs/demo-output.txt](docs/demo-output.txt).
 docker compose run --rm tests
 ```
 
-78 unit tests with no network: block messages and keyword order, the Guardian score parsing and a fake vLLM
+84 unit tests with no network: block messages and keyword order, the Guardian score parsing and a fake vLLM
 server, fail closed on outages, timeouts and bad output (prompt and reply), category fallback, long-text windows,
 OpenAI-shaped block replies validated against the `openai` SDK, and the audit log.
 

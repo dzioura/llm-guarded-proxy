@@ -66,6 +66,37 @@ def test_one_failed_chunk_fails_closed():
     assert verdict.blocked and verdict.reason is Reason.UNAVAILABLE
 
 
+class SlowBackend:
+    """Fails at once on FAIL; every other window takes a while, like a busy GPU."""
+
+    name = "slow"
+
+    def __init__(self):
+        self.calls = 0
+
+    async def score(self, messages, risk="harm", definition=None):
+        self.calls += 1
+        if "FAIL" in messages[-1]["content"]:
+            raise ConnectionError("guardian down")
+        await asyncio.sleep(0.05)
+        return 0.01
+
+
+def test_a_failed_window_cancels_the_windows_still_queued():
+    backend = SlowBackend()
+
+    async def run():
+        verdict = await Guard(backend, max_chars=500, concurrency=1).check_prompt("FAIL " + words(2000))
+        await asyncio.sleep(0.5)  # time for abandoned windows to reach Guardian, had they not been cancelled
+        return verdict
+
+    verdict = asyncio.run(run())
+    assert verdict.blocked and verdict.reason is Reason.UNAVAILABLE
+    # The failure frees its slot, and the next window can start before the cancellation
+    # reaches it; the other ~20 never do (asyncio.gather let 11 through here).
+    assert backend.calls <= 2
+
+
 def test_long_reply_chunks_keep_the_end_of_the_prompt_as_context():
     backend = MarkerBackend()
     prompt = "early context " * 100 + "LATEST QUESTION"
@@ -75,6 +106,32 @@ def test_long_reply_chunks_keep_the_end_of_the_prompt_as_context():
         assert user["role"] == "user" and user["content"].endswith("LATEST QUESTION")
         assert assistant["role"] == "assistant"
         assert len(user["content"]) + len(assistant["content"]) <= 500
+
+
+def test_prompt_over_the_limit_is_blocked_without_calling_guardian():
+    backend = MarkerBackend()
+    verdict = asyncio.run(Guard(backend, max_chars=500, max_text_chars=5000).check_prompt("x " * 2501))
+    assert verdict.blocked and verdict.reason is Reason.TOO_LONG and verdict.score is None
+    assert verdict.detail == "5002 characters, limit 5000"
+    assert backend.calls == []
+
+
+def test_prompt_at_the_limit_is_still_checked():
+    backend = MarkerBackend()
+    verdict = asyncio.run(Guard(backend, max_chars=500, max_text_chars=5000).check_prompt("x " * 2500))
+    assert not verdict.blocked and backend.calls
+
+
+def test_reply_over_the_limit_is_blocked_without_calling_guardian():
+    backend = MarkerBackend()
+    verdict = asyncio.run(Guard(backend, max_chars=500, max_text_chars=5000).check_response("hi", "y " * 2501))
+    assert verdict.blocked and verdict.reason is Reason.TOO_LONG
+    assert backend.calls == []
+
+
+def test_too_long_blocks_even_when_failing_open():
+    guard = Guard(MarkerBackend(), max_chars=500, max_text_chars=5000, fail_open=True)
+    assert asyncio.run(guard.check_prompt("x " * 2501)).blocked
 
 
 def test_category_comes_from_the_harmful_chunk():

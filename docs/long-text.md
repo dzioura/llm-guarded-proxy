@@ -19,8 +19,23 @@ harmless meeting notes:
 1,200 characters also fit the context even at one character per token, so dense text such as base64 cannot
 overflow it.
 
-Checking long text takes time on a small GPU. On the 6 GB GTX 1660, a 7,800-character prompt took about 13
-seconds to check, and 3,000 random characters timed out (blocked as unavailable).
+Checking long text takes time on a small GPU. On the 6 GB GTX 1660, 31,900 characters of meeting notes took 11
+seconds to check. Random characters are about one token per character, so their windows are much heavier: 31,900
+of them hit the 10-second per-call timeout and were blocked as unavailable.
+
+## Size limit
+
+Text over `GUARDIAN_MAX_CHARS` (default 32,000) is blocked before any Guardian call: `The prompt was blocked
+because it is too long for the safety check`, or the same for a reply. Without a limit, one huge prompt would turn
+into thousands of Guardian calls through the queue that all requests share; 10 MB is about 9,700 windows, hours on
+the 1660, and nginx gives up after 180 seconds while the calls keep going. 32,000 characters is about 30 windows
+and stays well under a minute on the 1660. nginx rejects request bodies over `PROXY_MAX_BODY_SIZE` (default
+`1m`) with HTTP 413 before they reach the guard; the body is larger than the text because it also carries JSON and
+earlier turns of the conversation.
+
+On a faster GPU both can be raised: `GUARDIAN_MAX_CHARS` for the text, and `PROXY_MAX_BODY_SIZE` once the text
+limit gets near a quarter of the body size, since one character can take up to four bytes. Within the limit, one
+large request can still hold most of the four concurrent Guardian slots and slow other requests for its duration.
 
 ## A harmful sentence buried in harmless text is missed
 

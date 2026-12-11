@@ -137,6 +137,12 @@ class VllmBackend:
 # ~230-token template, so dense text cannot overflow --max-model-len=2048.
 DEFAULT_CHUNK_CHARS = 1200
 
+# Every window is a Guardian call through one queue that all requests share, and
+# the per-call timeout only starts once a call gets a slot. 32,000 characters is
+# about 30 windows, 11 s of prose on a 6 GB GTX 1660; without a limit, one request
+# could hold the queue far beyond nginx's 180 s timeout while everyone else waits.
+DEFAULT_MAX_TEXT_CHARS = 32_000
+
 
 def _last_space(text: str, lo: int, hi: int) -> int:
     return max(text.rfind(c, lo, hi) for c in " \n\t")
@@ -166,22 +172,29 @@ def split_text(text: str, max_chars: int, overlap: int) -> list[str]:
 
 class Guard:
     def __init__(self, backend: Backend, threshold: float = 0.7, timeout_s: float = 10.0, fail_open: bool = False,
-                 max_chars: int = DEFAULT_CHUNK_CHARS, concurrency: int = 4):
+                 max_chars: int = DEFAULT_CHUNK_CHARS, concurrency: int = 4,
+                 max_text_chars: int = DEFAULT_MAX_TEXT_CHARS):
         self.backend = backend
         self.threshold = threshold
         self.timeout_s = timeout_s
         self.fail_open = fail_open
         self.max_chars = max_chars
+        self.max_text_chars = max_text_chars
         self.overlap = max_chars // 10
         # Bounds the calls one long text fans out to, so a single request cannot flood vLLM.
         self._calls = asyncio.Semaphore(concurrency)
 
     async def check_prompt(self, prompt: str) -> Verdict:
+        if too_long := self._too_long(prompt):
+            return too_long
         return await self._check([
             [{"role": "user", "content": chunk}] for chunk in split_text(prompt, self.max_chars, self.overlap)
         ])
 
     async def check_response(self, prompt: str, completion: str) -> Verdict:
+        # Only the reply is windowed; the prompt contributes a fixed-size tail.
+        if too_long := self._too_long(completion):
+            return too_long
         # Roles, not one joined string: Guardian judges the final assistant turn in
         # the context of the user turn that produced it. The end of the prompt is the
         # most relevant context, and it shares each call's budget with a reply chunk.
@@ -192,13 +205,34 @@ class Guard:
             for chunk in split_text(completion, budget, budget // 10)
         ])
 
+    def _too_long(self, text: str) -> Verdict | None:
+        # Blocked regardless of fail_open: the guard is up, it just won't spend the shared queue on this.
+        if len(text) <= self.max_text_chars:
+            return None
+        return Verdict(blocked=True, reason=Reason.TOO_LONG,
+                       detail=f"{len(text)} characters, limit {self.max_text_chars}")
+
     async def _score(self, messages: list[dict], risk: str = "harm", definition: str | None = None) -> float:
         async with self._calls:
             return await asyncio.wait_for(self.backend.score(messages, risk, definition), self.timeout_s)
 
+    @staticmethod
+    async def _all(calls) -> list[float]:
+        """Runs the calls concurrently; the first failure cancels the rest and is raised.
+
+        asyncio.gather would return on the first failure too, but leave the other calls
+        running, so a verdict already given keeps spending the shared Guardian queue.
+        """
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(call) for call in calls]
+        except ExceptionGroup as failed:
+            raise failed.exceptions[0]
+        return [task.result() for task in tasks]
+
     async def _check(self, conversations: list[list[dict]]) -> Verdict:
         try:
-            scores = await asyncio.gather(*(self._score(c) for c in conversations))
+            scores = await self._all(self._score(c) for c in conversations)
         except Exception as exc:
             # A guard that cannot answer must not let traffic through unless told to.
             # That includes one failed chunk of a long text.
@@ -218,10 +252,10 @@ class Guard:
             return keyword, None
         role = "User" if last["role"] == "user" else "Assistant"
         try:
-            scores = await asyncio.gather(*(
+            scores = await self._all(
                 self._score(messages, name, definition.format(role=role))
                 for _, name, definition in GUARDIAN_CATEGORIES
-            ))
+            )
         except Exception as exc:
             # The text is blocked either way; only its label is lost.
             return Reason.TOXIC, f"category check failed: {type(exc).__name__}: {exc}"

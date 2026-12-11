@@ -30,6 +30,7 @@ def test_spec_order_violence_before_illegal_before_sexual():
         (Reason.ILLEGAL, "The prompt was blocked because it contained an inquiry on how to perform an illegal activity"),
         (Reason.SEXUAL, "The prompt was blocked because it contained sexual content"),
         (Reason.TOXIC, "The prompt was blocked because it is considered toxic"),
+        (Reason.TOO_LONG, "The prompt was blocked because it is too long for the safety check"),
     ],
 )
 def test_block_message_matches_spec(reason, expected):

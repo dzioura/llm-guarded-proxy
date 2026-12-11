@@ -23,6 +23,7 @@ services:
       GUARDIAN_THRESHOLD: ${GUARDIAN_THRESHOLD:-0.7}
       GUARDIAN_TIMEOUT_S: ${GUARDIAN_TIMEOUT_S:-10}
       GUARDIAN_CHUNK_CHARS: ${GUARDIAN_CHUNK_CHARS:-1200}
+      GUARDIAN_MAX_CHARS: ${GUARDIAN_MAX_CHARS:-32000}
       GUARDIAN_FAIL_OPEN: ${GUARDIAN_FAIL_OPEN:-false}
       AUDIT_LOG_CONTENT: ${AUDIT_LOG_CONTENT:-false}
     volumes:
@@ -88,6 +89,8 @@ services:
 
   nginx:
     image: nginx:1.31.10-alpine
+    environment:
+      PROXY_MAX_BODY_SIZE: ${PROXY_MAX_BODY_SIZE:-1m}
     volumes:
       - ./nginx/templates:/etc/nginx/templates:ro
       - ./certs/out/nginx:/certs:ro
